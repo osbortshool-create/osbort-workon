@@ -198,6 +198,10 @@ router.get('/students', async (req, res) => {
     const classes = await Class.find({ isActive: true, campus: req.session.campus }).sort({ className: 1 });
     const sessions = await Session.find({ campus: req.session.campus }).sort({ sessionName: -1 });
     
+    const filterQS = new URLSearchParams(
+      Object.entries(req.query).filter(([key]) => key !== 'success' && key !== 'error')
+    ).toString();
+
     res.render('pages/admin/students', {
       title: 'Manage Students',
       students,
@@ -207,7 +211,8 @@ router.get('/students', async (req, res) => {
       selectedSession,
       currentPage: page,
       totalPages,
-      query: req.query
+      query: req.query,
+      filterQS
     });
   } catch (error) {
     console.error('Error loading students:', error);
@@ -308,15 +313,18 @@ router.get('/students/edit/:id', async (req, res) => {
     const classes = await Class.find({ isActive: true, campus: req.session.campus }).sort({ className: 1 });
     const sessions = await Session.find({ campus: req.session.campus }).sort({ sessionName: -1 });
     
+    const backQS = new URLSearchParams(req.query).toString();
+
     if (!student) {
-      return res.redirect('/admin/students?error=Student not found');
+      return res.redirect(`/admin/students?${backQS ? backQS + '&' : ''}error=Student not found`);
     }
     
     res.render('pages/admin/edit-student', {
       title: 'Edit Student',
       student,
       classes,
-      sessions
+      sessions,
+      backQS
     });
   } catch (error) {
     console.error('Error loading student for edit:', error);
@@ -348,10 +356,14 @@ router.post('/students/edit/:id', upload.single('passport'), async (req, res) =>
     }
     
     await Student.findByIdAndUpdate(req.params.id, updateData);
-    res.redirect('/admin/students?success=Student updated successfully');
+    const qs = new URLSearchParams(req.query);
+    qs.set('success', 'Student updated successfully');
+    res.redirect(`/admin/students?${qs.toString()}`);
   } catch (error) {
     console.error('Error updating student:', error);
-    res.redirect('/admin/students?error=Failed to update student');
+    const qs = new URLSearchParams(req.query);
+    qs.set('error', 'Failed to update student');
+    res.redirect(`/admin/students?${qs.toString()}`);
   }
 });
 
@@ -359,10 +371,14 @@ router.post('/students/edit/:id', upload.single('passport'), async (req, res) =>
 router.post('/students/delete/:id', async (req, res) => {
   try {
     await Student.findByIdAndUpdate(req.params.id, { isActive: false });
-    res.redirect('/admin/students?success=Student deactivated successfully');
+    const qs = new URLSearchParams(req.query);
+    qs.set('success', 'Student deactivated successfully');
+    res.redirect(`/admin/students?${qs.toString()}`);
   } catch (error) {
     console.error('Error deactivating student:', error);
-    res.redirect('/admin/students?error=Failed to deactivate student');
+    const qs = new URLSearchParams(req.query);
+    qs.set('error', 'Failed to deactivate student');
+    res.redirect(`/admin/students?${qs.toString()}`);
   }
 });
 

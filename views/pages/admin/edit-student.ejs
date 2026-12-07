@@ -3,7 +3,7 @@
 <div class="page-content">
     <div class="page-header">
         <h1>Edit Student</h1>
-        <a href="/admin/students" class="btn btn-outline" style="border: 2px solid #1e293b; color: #1e293b;">
+        <a href="/admin/students<%= backQS ? '?' + backQS : '' %>" class="btn btn-outline" style="border: 2px solid #1e293b; color: #1e293b;">
             <i class="fas fa-arrow-left"></i> Back to Students
         </a>
     </div>
@@ -15,7 +15,7 @@
         </div>
     <% } %>
     
-    <form method="POST" action="/admin/students/edit/<%= student._id %>" enctype="multipart/form-data" class="form-container">
+    <form method="POST" action="/admin/students/edit/<%= student._id %><%= backQS ? '?' + backQS : '' %>" enctype="multipart/form-data" class="form-container">
         <div class="form-section">
             <h2>Personal Information</h2>
             <div class="form-grid">
@@ -128,7 +128,7 @@
             <button type="submit" class="btn btn-primary">
                 <i class="fas fa-save"></i> Update Student
             </button>
-            <a href="/admin/students" class="btn btn-outline" style="border: 2px solid #1e293b; color: #1e293b;">Cancel</a>
+            <a href="/admin/students<%= backQS ? '?' + backQS : '' %>" class="btn btn-outline" style="border: 2px solid #1e293b; color: #1e293b;">Cancel</a>
         </div>
     </form>
 </div>
