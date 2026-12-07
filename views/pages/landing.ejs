@@ -379,6 +379,15 @@
             animation: heroTextSlide 1.5s ease-out 0.6s both;
         }
 
+        .hero-static-cta {
+            position: absolute;
+            left: 0;
+            right: 0;
+            bottom: 2rem;
+            z-index: 4;
+            text-align: center;
+        }
+
         .hero-cta .btn {
             background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%);
             color: white;
@@ -583,6 +592,10 @@
                 padding: 0.75rem 1.5rem;
                 font-size: 0.9rem;
             }
+
+            .hero-static-cta {
+                bottom: 1rem;
+            }
         }
 
         @media (max-width: 480px) {
@@ -714,7 +727,6 @@
                 <li><a href="#about">About Us</a></li>
                 <li><a href="#admission">Admission</a></li>
                 <li><a href="#facilities">Our Facilities</a></li>
-                <li><a href="/login">Portal/Admin</a></li>
                 <li><a href="#programme">Our Programme</a></li>
                 <li><a href="#staff">Our Staff</a></li>
                 <li><a href="#gallery">Events & Gallery</a></li>
@@ -736,35 +748,25 @@
                 <div class="hero-content">
                     <h1>Welcome to <%= school ? school.name : 'Your School Name' %></h1>
                     <p>Excellence in Education</p>
-                    <div class="hero-cta">
-                        <a href="/login" class="btn">
-                            <i class="fas fa-sign-in-alt"></i> Access Portal
-                        </a>
-                    </div>
                 </div>
             </div>
             <div class="hero-slide" style="background-image: linear-gradient(rgba(0,0,0,0.5), rgba(0,0,0,0.5)), url('https://i.imgur.com/riRc33E.jpeg');">
                 <div class="hero-content">
                     <h1>Where Future Leaders are Raised</h1>
                     <p>Nurturing Excellence, Building Character</p>
-                    <div class="hero-cta">
-                        <a href="#about" class="btn">
-                            <i class="fas fa-info-circle"></i> Learn More
-                        </a>
-                    </div>
                 </div>
             </div>
             <div class="hero-slide" style="background-image: linear-gradient(rgba(0,0,0,0.5), rgba(0,0,0,0.5)), url('https://i.imgur.com/f1FDVDs.jpeg');">
                 <div class="hero-content">
                     <h1>Excellence in Academics & Morals</h1>
                     <p>Preparing Students for Tomorrow's Challenges</p>
-                    <div class="hero-cta">
-                        <a href="#admission" class="btn">
-                            <i class="fas fa-graduation-cap"></i> Apply Now
-                        </a>
-                    </div>
                 </div>
             </div>
+        </div>
+        <div class="hero-cta hero-static-cta">
+            <a href="/login" class="btn">
+                <i class="fas fa-clipboard-check"></i> Check Result
+            </a>
         </div>
     </section>
 
@@ -1064,8 +1066,7 @@
                     <p><a href="#about">About Us</a></p>
                     <p><a href="#admission">Admission</a></p>
                     <p><a href="#facilities">Facilities</a></p>
-                    <p><a href="/login">Student Portal</a></p>
-                    <p><a href="/login">Staff Portal</a></p>
+                    <p><a href="/login">Check Results</a></p>
                 </div>
                 
                 <div class="footer-section">
