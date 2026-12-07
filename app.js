@@ -17,7 +17,6 @@ const resultRoutes = require('./routes/result');
 const dashboardRoutes = require('./routes/dashboard');
 const analyticsRoutes = require('./routes/analytics');
 const practiceRoutes = require('./routes/practice');
-const tokenRoutes = require('./routes/tokens');
 
 // Import Models
 require('./models/User');
@@ -28,7 +27,6 @@ require('./models/Session');
 require('./models/School');
 require('./models/PracticeQuestion');
 require('./models/PassedOutStudent');
-require('./models/ResultToken');
 require('./models/Announcement');
 
 // Middleware
@@ -119,7 +117,6 @@ app.use('/result', resultRoutes);
 app.use('/dashboard', dashboardRoutes);
 app.use('/analytics', analyticsRoutes);
 app.use('/', practiceRoutes);
-app.use('/tokens', tokenRoutes);
 
 // Notification routes (mark read)
 const notificationRoutes = require('./routes/notifications');
@@ -136,7 +133,7 @@ mongoose.connect(process.env.MONGODB_URI, {
 
     // Migrate existing documents to default campus 'Lagos' if campus field is missing
     try {
-      const models = ['Student', 'User', 'Class', 'Session', 'Announcement', 'PracticeQuestion', 'PassedOutStudent', 'School', 'Result', 'ResultToken'];
+      const models = ['Student', 'User', 'Class', 'Session', 'Announcement', 'PracticeQuestion', 'PassedOutStudent', 'School', 'Result'];
       for (const name of models) {
         try {
           const Model = require(`./models/${name}`);
@@ -173,8 +170,6 @@ mongoose.connect(process.env.MONGODB_URI, {
     try {
       const Student = require('./models/Student');
       const Result = require('./models/Result');
-      const ResultToken = require('./models/ResultToken');
-
       const fixedStudents = await Student.ensureMissingStudentIds();
       console.log(`Student ID normalization completed: ${fixedStudents} student(s) fixed`);
 
@@ -211,27 +206,6 @@ mongoose.connect(process.env.MONGODB_URI, {
       }
       console.log(`Result student ID backfill completed: ${fixedResults} result(s) fixed`);
 
-      const tokensWithoutIds = await ResultToken.find({
-        $or: [
-          { studentID: null },
-          { studentID: '' },
-          { studentID: { $exists: false } }
-        ]
-      }).sort({ createdAt: 1 });
-
-      let fixedTokens = 0;
-      for (const token of tokensWithoutIds) {
-        const matchedStudent = await Student.findOne({
-          fullName: token.studentName,
-          currentClass: token.className,
-          campus: token.campus || 'Lagos'
-        });
-        if (matchedStudent && matchedStudent.studentID) {
-          await ResultToken.updateOne({ _id: token._id }, { $set: { studentID: matchedStudent.studentID } });
-          fixedTokens += 1;
-        }
-      }
-      console.log(`Token student ID backfill completed: ${fixedTokens} token(s) fixed`);
     } catch (e) {
       console.error('Student ID normalization error:', e.message);
     }
