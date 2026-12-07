@@ -1,22 +1,7 @@
 <%- include('../../partials/header') %>
 
 <div class="student-portal">
-    <% if (!locals.tokenVerified) { %>
-        <div class="token-gate-backdrop">
-            <div class="token-gate-modal">
-                <div class="token-gate-icon"><i class="fas fa-shield-alt"></i></div>
-                <h2>Result Access Required</h2>
-                <p>Please enter the token provided for this student to unlock the portal.</p>
-                <form id="tokenGateForm" class="token-gate-form">
-                    <input type="text" id="portalToken" name="token" class="token-gate-input" maxlength="20" placeholder="Enter 12-digit token" autocomplete="off" required>
-                    <div id="tokenGateError" class="token-gate-error"></div>
-                    <button type="submit" class="btn btn-primary">Unlock Portal</button>
-                </form>
-            </div>
-        </div>
-    <% } %>
-
-    <div class="portal-body <%= locals.tokenVerified ? '' : 'portal-locked' %>">
+    <div class="portal-body">
     <div class="portal-header">
         <div class="student-info">
             <% const hasPhoto = student.passportURL && String(student.passportURL).trim() && !['/images/default-avatar.png','default-avatar.png','/uploads/default-avatar.png'].includes(String(student.passportURL)); %>
@@ -31,14 +16,12 @@
             <div class="student-details">
                 <h1><span class="wave">👋</span> Welcome, <%= student.fullName %></h1>
                 <p class="student-id">ID: <%= student.studentID %></p>
-                <p class="student-class"><%= student.currentClass %> | <%= student.currentSession %></p>
+                <p class="student-class"><%= student.currentClass %> | <%= currentSession || student.currentSession %></p>
             </div>
         </div>
 
         <div class="current-term">
-            <% if (activeSession) { %>
-                <span class="term-badge"><%= activeSession.currentTerm %></span>
-            <% } %>
+            <span class="term-badge"><%= currentTerm %></span>
         </div>
     </div>
 
@@ -68,6 +51,7 @@
         </div>
     <% } %>
 
+    <% if (currentResults.length > 0) { %>
     <div class="portal-stats">
         <div class="stat-card card-gold">
             <div class="stat-icon">
@@ -109,6 +93,7 @@
             </div>
         </div>
     </div>
+    <% } %>
 
     <div class="portal-content">
         <!-- Announcements Section -->
@@ -138,7 +123,7 @@
                 <div class="section-actions">
                     <a href="/student/results" class="btn btn-outline" style="border: 2px solid #1e293b; color: #1e293b;">View All Results</a>
                     <% if (currentResults.length > 0) { %>
-                        <button type="button" id="downloadPdfBtn" class="btn btn-primary" data-term="<%= activeSession ? activeSession.currentTerm : 'First Term' %>" data-session="<%= student.currentSession %>">
+                        <button type="button" id="downloadPdfBtn" class="btn btn-primary" data-term="<%= currentTerm %>" data-session="<%= currentSession %>">
                             <i class="fas fa-download"></i> Download PDF
                         </button>
                     <% } %>
@@ -220,41 +205,6 @@
     </div>
     </div>
 </div>
-
-<script>
-document.getElementById('tokenGateForm')?.addEventListener('submit', async function (event) {
-    event.preventDefault();
-    const form = event.currentTarget;
-    const tokenInput = document.getElementById('portalToken');
-    const errorBox = document.getElementById('tokenGateError');
-    const submitButton = form.querySelector('button[type="submit"]');
-
-    errorBox.textContent = '';
-    submitButton.disabled = true;
-    submitButton.textContent = 'Checking token...';
-
-    try {
-        const response = await fetch('/student/portal/verify-token', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ token: tokenInput.value })
-        });
-        const data = await response.json();
-
-        if (data.success) {
-            window.location.reload();
-        } else {
-            errorBox.textContent = data.message || 'Unable to verify token';
-            submitButton.disabled = false;
-            submitButton.textContent = 'Unlock Portal';
-        }
-    } catch (error) {
-        errorBox.textContent = 'Unable to verify token right now.';
-        submitButton.disabled = false;
-        submitButton.textContent = 'Unlock Portal';
-    }
-});
-</script>
 
 <style>
 .portal-stats {
