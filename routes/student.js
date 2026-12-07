@@ -5,8 +5,6 @@ const Student = require('../models/Student');
 const Session = require('../models/Session');
 const School = require('../models/School');
 const Announcement = require('../models/Announcement');
-const ResultToken = require('../models/ResultToken');
-const bcrypt = require('bcrypt');
 const { requireAuth, requireRole } = require('../middleware/auth');
 const { generateReportCard } = require('../utils/pdfGenerator');
 
@@ -41,57 +39,38 @@ function buildStudentIdentifierFilters(student) {
 }
 
 function deduplicateResults(results) {
-  // Keep only one record per subject (prefer published > approved > others)
+  // Keep only one record per subject (prefer the explicitly published record).
   const seen = new Map();
   const statusRank = { published: 3, approved: 2, sent: 1, draft: 0 };
   for (const r of results) {
     const key = `${r.subject}|${r.term}|${r.session}`;
     const existing = seen.get(key);
-    const rRank = statusRank[r.status] ?? 0;
-    const existingRank = existing ? (statusRank[existing.status] ?? 0) : -1;
-    if (!existing || rRank > existingRank) {
+    if (!existing || (statusRank[r.status] ?? 0) > (statusRank[existing.status] ?? 0)) {
       seen.set(key, r);
     }
   }
   return [...seen.values()].sort((a, b) => a.subject.localeCompare(b.subject));
 }
 
-async function findStudentResults(student, { campus } = {}) {
+function publishedResultsFilter() {
+  return { $or: [{ status: 'published' }, { published: true }] };
+}
+
+async function findStudentResults(student, { campus, term, session } = {}) {
   const identifierFilters = buildStudentIdentifierFilters(student);
   if (!identifierFilters.length) {
     return [];
   }
 
-  const baseQuery = { $or: identifierFilters };
+  const conditions = [
+    { $or: identifierFilters },
+    publishedResultsFilter()
+  ];
+  if (campus) conditions.push({ campus });
+  if (term) conditions.push({ term });
+  if (session) conditions.push({ session });
 
-  const publishedQuery = {
-    $and: [
-      baseQuery,
-      { $or: [{ status: 'published' }, { published: true }, { status: 'approved' }] }
-    ]
-  };
-
-  if (campus) publishedQuery.$and.push({ campus });
-
-  let results = await Result.find(publishedQuery).sort({ subject: 1 });
-
-  if (results.length > 0) {
-    return deduplicateResults(results);
-  }
-
-  const fallbackQuery = { $and: [baseQuery] };
-  if (campus) fallbackQuery.$and.push({ campus });
-
-  results = await Result.find(fallbackQuery).sort({ subject: 1 });
-
-  if (results.length > 0) {
-    return deduplicateResults(results);
-  }
-
-  if (campus) {
-    results = await Result.find({ $or: identifierFilters }).sort({ subject: 1 });
-  }
-
+  const results = await Result.find({ $and: conditions }).sort({ subject: 1 });
   return deduplicateResults(results);
 }
 
@@ -109,6 +88,7 @@ async function calculateStudentClassPosition(student, { className, term, session
     className: normalizedClassName,
     term: normalizedTerm,
     session: normalizedSession,
+    ...publishedResultsFilter(),
     campus: normalizedCampus
   }).sort({ total: -1 });
 
@@ -145,8 +125,10 @@ async function calculateStudentClassPosition(student, { className, term, session
 
   const studentResults = await Result.find({
     studentID: student.studentID,
+    term: normalizedTerm,
+    session: normalizedSession,
     campus: normalizedCampus,
-    status: { $in: ['published', 'approved'] }
+    ...publishedResultsFilter()
   }).sort({ total: -1 });
 
   if (!studentResults.length) {
@@ -175,29 +157,12 @@ router.get('/portal', async (req, res) => {
     }
     
     const activeSession = await Session.getActiveSession(req.session.campus);
-    
-    // Get current term results (approved/published results)
-    const currentTerm = activeSession ? activeSession.currentTerm : 'First Term';
-    const currentSession = student.currentSession || (activeSession ? activeSession.sessionName : '');
-
     const campus = req.session.campus || student.campus || null;
-    let currentResults = await findStudentResults(student, { campus });
-
-    if (currentResults.length > 0) {
-      currentResults = currentResults.filter((result) => {
-        return Boolean(result.subject && result.total !== undefined);
-      });
-    }
-
-    const hasPublishedResults = currentResults.some((result) => {
-      return ['published', 'approved'].includes(result.status) || result.published === true;
-    });
-    const visibleResults = hasPublishedResults || !currentResults.length
-      ? currentResults.filter((result) => {
-          return ['published', 'approved'].includes(result.status) || result.published === true || result.status === 'draft';
-        })
-      : currentResults;
-    currentResults = visibleResults;
+    const currentTerm = activeSession?.currentTerm || 'First Term';
+    const currentSession = activeSession?.sessionName || student.currentSession || '';
+    const currentResults = currentSession
+      ? await findStudentResults(student, { campus, term: currentTerm, session: currentSession })
+      : [];
     
     // Calculate subject positions
     for (const result of currentResults) {
@@ -206,7 +171,7 @@ router.get('/portal', async (req, res) => {
         subject: result.subject,
         term: result.term,
         session: result.session,
-        status: 'published',
+        ...publishedResultsFilter(),
         campus: req.session.campus
       }).sort({ total: -1 });
       
@@ -251,7 +216,8 @@ router.get('/portal', async (req, res) => {
       activeSession,
       announcements,
       loginAnnouncements,
-      tokenVerified: Boolean(req.session.studentTokenVerified || req.session.studentToken),
+      currentTerm,
+      currentSession,
       debugInfo: {
         studentID: student.studentID,
         resultCount: currentResults.length,
@@ -273,46 +239,6 @@ router.get('/portal', async (req, res) => {
   }
 });
 
-router.post('/portal/verify-token', async (req, res) => {
-  try {
-    const user = req.session.user;
-    const student = await Student.findById(user.id);
-
-    if (!student) {
-      return res.status(404).json({ success: false, message: 'Student not found' });
-    }
-
-    const tokenValue = (req.body.token || '').trim().toUpperCase();
-    if (!tokenValue) {
-      return res.status(400).json({ success: false, message: 'Please enter your token' });
-    }
-
-    const activeSession = await Session.getActiveSession(req.session.campus);
-    const tokenResult = await ResultToken.validateToken(
-      tokenValue,
-      student.studentID,
-      activeSession ? activeSession.sessionName : student.currentSession,
-      activeSession ? activeSession.currentTerm : 'First Term',
-      req.session.campus
-    );
-
-    if (!tokenResult.valid) {
-      return res.status(400).json({ success: false, message: tokenResult.message || 'Invalid token' });
-    }
-
-    tokenResult.record.usedAt = new Date();
-    tokenResult.record.isActive = true;
-    await tokenResult.record.save();
-
-    req.session.studentTokenVerified = true;
-    req.session.studentToken = tokenValue;
-    return res.json({ success: true, message: 'Portal unlocked successfully' });
-  } catch (error) {
-    console.error('Token verification error:', error);
-    return res.status(500).json({ success: false, message: 'Unable to verify token' });
-  }
-});
-
 // View All Results - UPDATED for new status system
 router.get('/results', async (req, res) => {
   try {
@@ -323,49 +249,50 @@ router.get('/results', async (req, res) => {
       return res.redirect('/login?error=Student not found');
     }
     
-    const selectedTerm = req.query.term;
-    const selectedSession = req.query.session || student.currentSession;
-    
     const campus = req.session.campus || student.campus || null;
+    const activeSession = await Session.getActiveSession(campus);
+    const currentTerm = activeSession?.currentTerm || 'First Term';
+    const currentSession = activeSession?.sessionName || student.currentSession || '';
+    const hasTermFilter = Object.prototype.hasOwnProperty.call(req.query, 'term');
+    const hasSessionFilter = Object.prototype.hasOwnProperty.call(req.query, 'session');
+    const selectedTerm = hasTermFilter ? String(req.query.term || '').trim() : currentTerm;
+    const selectedSession = hasSessionFilter ? String(req.query.session || '').trim() : currentSession;
 
     const studentLookup = { $or: buildStudentIdentifierFilters(student) };
 
-    // Get filter options (only from approved/published results)
-    const availableTerms = await Result.distinct('term', {
+    // Keep history searchable, but never offer terms or sessions with only unpublished scores.
+    const publishedFilter = {
       $and: [
         studentLookup,
-        { $or: [{ status: 'published' }, { published: true }, { status: 'approved' }] },
+        publishedResultsFilter(),
         ...(campus ? [{ campus }] : [])
       ]
+    };
+    const availableTerms = await Result.distinct('term', {
+      ...publishedFilter
     });
     const availableSessions = await Result.distinct('session', {
+      ...publishedFilter
+    });
+    if (currentTerm) availableTerms.push(currentTerm);
+    if (currentSession) availableSessions.push(currentSession);
+    const filterTerms = [...new Set(availableTerms)].sort();
+    const filterSessions = [...new Set(availableSessions)].sort();
+
+    const hasExplicitFilters = hasSessionFilter || hasTermFilter;
+    const hasCurrentSession = hasExplicitFilters || Boolean(currentSession);
+    const resultsFilter = {
       $and: [
         studentLookup,
-        { $or: [{ status: 'published' }, { published: true }, { status: 'approved' }] },
-        ...(campus ? [{ campus }] : [])
+        publishedResultsFilter(),
+        ...(campus ? [{ campus }] : []),
+        ...(selectedTerm ? [{ term: selectedTerm }] : []),
+        ...(selectedSession ? [{ session: selectedSession }] : [])
       ]
-    });
-    
-    // Build filter
-    const filter = {
-      $and: [studentLookup]
     };
-    
-    if (campus) filter.$and.push({ campus });
-    if (selectedTerm) filter.$and.push({ term: selectedTerm });
-    if (selectedSession) filter.$and.push({ session: selectedSession });
-    
-    let results = deduplicateResults(await Result.find(filter).sort({ subject: 1 }));
-
-    if (!results.length) {
-      const fallbackFilter = {
-        $and: [{ $or: buildStudentIdentifierFilters(student) }]
-      };
-      if (campus) fallbackFilter.$and.push({ campus });
-      if (selectedTerm) fallbackFilter.$and.push({ term: selectedTerm });
-      if (selectedSession) fallbackFilter.$and.push({ session: selectedSession });
-      results = deduplicateResults(await Result.find(fallbackFilter).sort({ subject: 1 }));
-    }
+    const results = hasCurrentSession
+      ? deduplicateResults(await Result.find(resultsFilter).sort({ subject: 1 }))
+      : [];
     
     // Calculate subject positions
     for (const result of results) {
@@ -374,7 +301,7 @@ router.get('/results', async (req, res) => {
         subject: result.subject,
         term: result.term,
         session: result.session,
-        status: 'published',
+        ...publishedResultsFilter(),
         campus: req.session.campus
       }).sort({ total: -1 });
       
@@ -409,10 +336,11 @@ router.get('/results', async (req, res) => {
       title: 'My Results',
       student,
       groupedResults,
-      availableTerms,
-      availableSessions,
+      availableTerms: filterTerms,
+      availableSessions: filterSessions,
       selectedTerm,
-      selectedSession
+      selectedSession,
+      currentSession
     });
   } catch (error) {
     console.error('Error loading student results:', error);
@@ -425,47 +353,26 @@ router.get('/results/download', async (req, res) => {
   try {
     const user = req.session.user;
     const student = await Student.findById(user.id);
-    const { term, session, token } = req.query;
+    const { term, session } = req.query;
     
     if (!student) {
       return res.status(404).send('Student not found');
     }
     
-    const isPortalUnlocked = Boolean(req.session.studentTokenVerified || req.session.studentToken);
-
-    if (!isPortalUnlocked) {
-      if (!token || !token.trim()) {
-        return res.status(403).send('Result Token is required. Please contact your school administration.');
-      }
-
-      const activeSession = await Session.getActiveSession(req.session.campus);
-      const tokenResult = await ResultToken.validateToken(
-        token.trim().toUpperCase(),
-        student.studentID,
-        session || (activeSession ? activeSession.sessionName : student.currentSession),
-        term || (activeSession ? activeSession.currentTerm : 'First Term'),
-        req.session.campus
-      );
-
-      if (!tokenResult.valid) {
-        return res.status(403).send(tokenResult.message || 'Invalid Result Token. Please contact your school administration.');
-      }
-    }
-    
     const campus = req.session.campus || student.campus || null;
-    const results = await findStudentResults(student, { campus });
-    const selectedTerm = term || 'First Term';
-    const selectedSession = session || student.currentSession;
-    const filteredResults = results.filter((result) => {
-      const matchesTerm = !selectedTerm || result.term === selectedTerm;
-      const matchesSession = !selectedSession || result.session === selectedSession;
-      return matchesTerm && matchesSession && (
-        ['published', 'approved'].includes(result.status) || result.published === true || result.status === 'draft'
-      );
-    });
+    const activeSession = await Session.getActiveSession(campus);
+    const selectedTerm = term || activeSession?.currentTerm || 'First Term';
+    const selectedSession = session || activeSession?.sessionName || student.currentSession || '';
+    const filteredResults = selectedSession
+      ? await findStudentResults(student, {
+          campus,
+          term: selectedTerm,
+          session: selectedSession
+        })
+      : [];
 
     if (filteredResults.length === 0) {
-      return res.status(404).send('No approved results found for the specified term and session');
+      return res.status(404).send('No published results found for the specified term and session');
     }
 
     const school = await School.findOne({ campus: req.session.campus });
