@@ -15,7 +15,7 @@
             <div class="student-details">
                 <h1><%= student.fullName %></h1>
                 <p class="student-id">ID: <%= student.studentID %></p>
-                <p class="student-class"><%= student.currentClass %> | <%= student.currentSession %></p>
+                <p class="student-class"><%= student.currentClass %> | <%= currentSession || student.currentSession %></p>
             </div>
         </div>
     </div>
