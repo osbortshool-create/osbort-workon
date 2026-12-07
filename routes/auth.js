@@ -34,200 +34,177 @@ router.get('/login', (req, res) => {
   if (req.session.user) {
     return res.redirect('/dashboard');
   }
-  res.render('pages/login', {
-    title: 'Login - EduControl NG',
-    error: null
-  });
+  renderLoginPage(res, 'student');
 });
 
-// Login POST
+// Staff sign-in uses the same form design as student sign-in, but a separate URL.
+router.get('/admin', (req, res) => {
+  if (req.session.user) {
+    return res.redirect('/dashboard');
+  }
+  renderLoginPage(res, 'admin');
+});
+
 router.post('/login', async (req, res) => {
-  const { email, password, loginType, campus } = req.body;
+  const { email, password, campus } = req.body;
 
   const selectedCampus = ['Lagos', 'Ekiti'].includes(campus) ? campus : 'Lagos';
+  const loginIdentifier = String(email || '').trim();
 
-  console.log('Login attempt:', { email, loginType, campus: selectedCampus });
+  console.log('Student login attempt:', { campus: selectedCampus });
 
   try {
-    if (loginType === 'student') {
-      const loginIdentifier = (email || '').trim();
-      const escapedEmail = loginIdentifier.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-
-      // Build phone number variants to handle different storage formats
-      // e.g. "08012345678", "8012345678", "+2348012345678", "2348012345678"
-      const phoneVariants = [loginIdentifier];
-      const digitsOnly = loginIdentifier.replace(/\D/g, '');
-      if (digitsOnly && digitsOnly !== loginIdentifier) phoneVariants.push(digitsOnly);
-      if (digitsOnly.startsWith('234') && digitsOnly.length > 10) {
-        phoneVariants.push('0' + digitsOnly.slice(3));
-        phoneVariants.push(digitsOnly.slice(3));
-      }
-      if (digitsOnly.length === 10 && !digitsOnly.startsWith('0')) {
-        phoneVariants.push('0' + digitsOnly);
-      }
-      if (digitsOnly.startsWith('0') && digitsOnly.length === 11) {
-        phoneVariants.push('+234' + digitsOnly.slice(1));
-        phoneVariants.push('234' + digitsOnly.slice(1));
-      }
-      const uniquePhoneVariants = [...new Set(phoneVariants)];
-
-      console.log('Attempting student login with:', loginIdentifier, '| phone variants:', uniquePhoneVariants);
-
-      // Siblings may share the same parent phone/email, so multiple students can
-      // match the identifier. Fetch all matches and pick the one whose password
-      // is correct so each student can log in independently.
-      const students = await Student.find({
-        campus: selectedCampus,
-        $or: [
-          { parentPhone: { $in: uniquePhoneVariants } },
-          { parentEmail: { $regex: new RegExp('^' + escapedEmail + '$', 'i') } },
-          { studentID: loginIdentifier }
-        ]
-      });
-
-      if (!students || students.length === 0) {
-        console.log('Student login failed: Student not found');
-        return res.render('pages/login', {
-          title: 'Login - EduControl NG',
-          error: 'Invalid parent phone/email or password'
-        });
-      }
-
-      let student = null;
-      for (const candidate of students) {
-        const ok = await candidate.comparePassword(password);
-        if (ok) {
-          student = candidate;
-          break;
-        }
-      }
-
-      if (!student) {
-        console.log('Student login failed: Invalid password for', students.length, 'matching record(s)');
-        return res.render('pages/login', {
-          title: 'Login - EduControl NG',
-          error: 'Invalid parent phone/email or password'
-        });
-      }
-
-      console.log('Student found:', { id: student.studentID, name: student.fullName, isActive: student.isActive });
-
-      if (!student.isActive) {
-        console.log('Student login failed: Account deactivated');
-        return res.render('pages/login', {
-          title: 'Login - EduControl NG',
-          error: 'Your account has been deactivated. Contact the school administration.'
-        });
-      }
-
-      student.lastLogin = new Date();
-      await student.save();
-
-      req.session.user = {
-        id: student._id,
-        name: student.fullName,
-        studentID: student.studentID,
-        role: 'student',
-        currentClass: student.currentClass,
-        currentSession: student.currentSession,
-        lastLogin: student.lastLogin,
-        campus: selectedCampus
-      };
-      req.session.studentTokenVerified = false;
-      delete req.session.studentToken;
-
-      console.log('Student login successful');
-
-      const announcements = await Announcement.find({
-        isActive: true,
-        targetAudience: { $in: ['all', 'students'] },
-        campus: selectedCampus
-      }).sort({ createdAt: -1 }).limit(3);
-
-      req.session.announcements = announcements;
-
-      await new Promise((resolve, reject) => {
-        req.session.save(err => err ? reject(err) : resolve());
-      });
-
-      return res.redirect('/student/portal');
-    } else {
-      // Staff login
-      console.log('Looking for staff user with email:', email, 'campus:', selectedCampus);
-      let user = await User.findOne({ email, campus: selectedCampus });
-
-      if (!user) {
-        console.log('User not found in', selectedCampus, 'campus, trying any campus');
-        user = await User.findOne({ email });
-      }
-
-      if (!user) {
-        console.log('Staff login failed: User not found');
-        return res.render('pages/login', {
-          title: 'Login - EduControl NG',
-          error: 'Invalid email or password'
-        });
-      }
-
-      console.log('Found user:', { name: user.name, email: user.email, role: user.role, isActive: user.isActive });
-
-      const isValidPassword = await user.comparePassword(password);
-      console.log('Password validation result:', isValidPassword);
-
-      if (!isValidPassword) {
-        console.log('Staff login failed: Invalid password');
-        return res.render('pages/login', {
-          title: 'Login - EduControl NG',
-          error: 'Invalid email or password'
-        });
-      }
-
-      if (!user.isActive) {
-        console.log('Staff login failed: Account deactivated');
-        return res.render('pages/login', {
-          title: 'Login - EduControl NG',
-          error: 'Your account has been deactivated. Contact the administrator.'
-        });
-      }
-
-      user.lastLogin = new Date();
-      await user.save();
-
-      const normalizedUserRole = String(user.role || '').toLowerCase().trim();
-      req.session.user = {
-        id: user._id,
-        name: user.name,
-        email: user.email,
-        role: normalizedUserRole,
-        assignedSubjects: user.assignedSubjects,
-        assignedClasses: user.assignedClasses,
-        lastLogin: user.lastLogin,
-        campus: selectedCampus
-      };
-
-      await new Promise((resolve, reject) => {
-        req.session.save(err => err ? reject(err) : resolve());
-      });
-
-      console.log('Staff login successful, redirecting to dashboard');
-      return res.redirect('/dashboard');
+    if (!loginIdentifier || !password) {
+      return renderLoginPage(res, 'student', 'Enter your parent phone or student ID and password.');
     }
-  } catch (error) {
-    console.error('Login error:', error);
-    res.render('pages/login', {
-      title: 'Login - EduControl NG',
-      error: 'An error occurred during login. Please try again.'
+
+    const escapedIdentifier = loginIdentifier.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const phoneVariants = [loginIdentifier];
+    const digitsOnly = loginIdentifier.replace(/\D/g, '');
+    if (digitsOnly && digitsOnly !== loginIdentifier) phoneVariants.push(digitsOnly);
+    if (digitsOnly.startsWith('234') && digitsOnly.length > 10) {
+      phoneVariants.push('0' + digitsOnly.slice(3));
+      phoneVariants.push(digitsOnly.slice(3));
+    }
+    if (digitsOnly.length === 10 && !digitsOnly.startsWith('0')) {
+      phoneVariants.push('0' + digitsOnly);
+    }
+    if (digitsOnly.startsWith('0') && digitsOnly.length === 11) {
+      phoneVariants.push('+234' + digitsOnly.slice(1));
+      phoneVariants.push('234' + digitsOnly.slice(1));
+    }
+    const uniquePhoneVariants = [...new Set(phoneVariants)];
+
+    const students = await Student.find({
+      campus: selectedCampus,
+      $or: [
+        { parentPhone: { $in: uniquePhoneVariants } },
+        { parentEmail: { $regex: new RegExp('^' + escapedIdentifier + '$', 'i') } },
+        { studentID: loginIdentifier }
+      ]
     });
+
+    if (!students || students.length === 0) {
+      return renderLoginPage(res, 'student', 'Invalid parent phone, student ID, or password.');
+    }
+
+    let student = null;
+    for (const candidate of students) {
+      if (await candidate.comparePassword(password)) {
+        student = candidate;
+        break;
+      }
+    }
+
+    if (!student) {
+      return renderLoginPage(res, 'student', 'Invalid parent phone, student ID, or password.');
+    }
+
+    if (!student.isActive) {
+      return renderLoginPage(res, 'student', 'Your account has been deactivated. Contact the school administration.');
+    }
+
+    student.lastLogin = new Date();
+    await student.save();
+
+    req.session.user = {
+      id: student._id,
+      name: student.fullName,
+      studentID: student.studentID,
+      role: 'student',
+      currentClass: student.currentClass,
+      currentSession: student.currentSession,
+      lastLogin: student.lastLogin,
+      campus: selectedCampus
+    };
+
+    const announcements = await Announcement.find({
+      isActive: true,
+      targetAudience: { $in: ['all', 'students'] },
+      campus: selectedCampus
+    }).sort({ createdAt: -1 }).limit(3);
+
+    req.session.announcements = announcements;
+    await saveSession(req);
+    return res.redirect('/student/portal');
+  } catch (error) {
+    console.error('Student login error:', error);
+    return renderLoginPage(res, 'student', 'An error occurred during login. Please try again.');
   }
 });
 
+router.post('/admin', async (req, res) => {
+  const email = String(req.body.email || '').trim();
+  const { password, campus } = req.body;
+  const selectedCampus = ['Lagos', 'Ekiti'].includes(campus) ? campus : 'Lagos';
+
+  try {
+    if (!email || !password) {
+      return renderLoginPage(res, 'admin', 'Enter your email address and password.');
+    }
+
+    let user = await User.findOne({ email, campus: selectedCampus });
+    if (!user) {
+      user = await User.findOne({ email });
+    }
+
+    if (!user || !['admin', 'teacher', 'officer'].includes(String(user.role || '').toLowerCase().trim())) {
+      return renderLoginPage(res, 'admin', 'Invalid email or password.');
+    }
+
+    if (!(await user.comparePassword(password))) {
+      return renderLoginPage(res, 'admin', 'Invalid email or password.');
+    }
+
+    if (!user.isActive) {
+      return renderLoginPage(res, 'admin', 'Your account has been deactivated. Contact the administrator.');
+    }
+
+    user.lastLogin = new Date();
+    await user.save();
+
+    req.session.user = {
+      id: user._id,
+      name: user.name,
+      email: user.email,
+      role: String(user.role || '').toLowerCase().trim(),
+      assignedSubjects: user.assignedSubjects,
+      assignedClasses: user.assignedClasses,
+      lastLogin: user.lastLogin,
+      campus: selectedCampus
+    };
+
+    await saveSession(req);
+    return res.redirect('/dashboard');
+  } catch (error) {
+    console.error('Staff login error:', error);
+    return renderLoginPage(res, 'admin', 'An error occurred during login. Please try again.');
+  }
+});
+
+function renderLoginPage(res, loginMode, error = null) {
+  const isAdminLogin = loginMode === 'admin';
+  return res.render('pages/login', {
+    title: isAdminLogin ? 'Admin Login - EduControl NG' : 'Login - EduControl NG',
+    loginMode,
+    error
+  });
+}
+
+function saveSession(req) {
+  return new Promise((resolve, reject) => {
+    req.session.save(error => error ? reject(error) : resolve());
+  });
+}
+
 // Logout
 router.get('/logout', (req, res) => {
+  const isStaff = req.session.user && req.session.user.role !== 'student';
   req.session.destroy((err) => {
     if (err) {
       console.error('Logout error:', err);
     }
-    res.redirect('/login');
+    res.redirect(isStaff ? '/admin' : '/login');
   });
 });
 
