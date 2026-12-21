@@ -44,6 +44,12 @@ function getNextClass(currentClass) {
   return PROMOTION_MAP[currentClass.trim().toLowerCase()] || null;
 }
 
+function getReportCardPromotionText(term, currentClass) {
+  if (String(term || '').trim().toLowerCase() !== 'third term') return null;
+  const nextClass = getNextClass(currentClass);
+  return nextClass ? `Promoted to: ${nextClass}` : 'Will be promoted to next class';
+}
+
 function resolveLogoPath(logoUrl) {
   if (!logoUrl) return null;
   try {
@@ -262,14 +268,16 @@ async function generateReportCard(res, params) {
   // ── SUMMARY: Total Score | Average (center) | Promoted To (right) ────────────
   const totalScore = results.reduce((s, r) => s + (Number(r.total) || 0), 0);
   const average    = results.length > 0 ? (totalScore / results.length).toFixed(1) : '0';
-  const nextClass  = getNextClass(student.currentClass);
-  const promoText  = nextClass ? `Promoted to: ${nextClass}` : 'Will be promoted to next class';
+  const promoText = getReportCardPromotionText(term, student.currentClass);
 
-  const sumColW = CW / 3;
+  const sumColCount = promoText ? 3 : 2;
+  const sumColW = CW / sumColCount;
   doc.font('Helvetica-Bold').fontSize(9).fillColor('#111');
-  doc.text(`Total Score: ${totalScore}`,  ML,               Y, { width: sumColW,   align: 'left',   lineBreak: false });
-  doc.text(`Average: ${average}%`,        ML + sumColW,     Y, { width: sumColW,   align: 'center', lineBreak: false });
-  doc.text(promoText,                     ML + sumColW * 2, Y, { width: sumColW,   align: 'right',  lineBreak: false });
+  doc.text(`Total Score: ${totalScore}`, ML, Y, { width: sumColW, align: 'left', lineBreak: false });
+  doc.text(`Average: ${average}%`, ML + sumColW, Y, { width: sumColW, align: 'center', lineBreak: false });
+  if (promoText) {
+    doc.text(promoText, ML + sumColW * 2, Y, { width: sumColW, align: 'right', lineBreak: false });
+  }
   Y += 18;
 
   // ── COMMENTS ─────────────────────────────────────────────────────────────────
@@ -329,4 +337,4 @@ async function generateReportCard(res, params) {
   doc.end();
 }
 
-module.exports = { generateReportCard, CAMPUS_FALLBACK };
+module.exports = { generateReportCard, CAMPUS_FALLBACK, getReportCardPromotionText };
