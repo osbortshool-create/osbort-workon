@@ -6,6 +6,7 @@ const Session = require('../models/Session');
 const School = require('../models/School');
 const { requireAuth, requireRole } = require('../middleware/auth');
 const { sendResultNotification } = require('../utils/emailService');
+const { getPublicationDate } = require('../utils/resultPublicationDate');
 
 // Result approval (for admin and officer) - UPDATED for new status system
 router.get('/approve', requireAuth, requireRole(['admin', 'officer']), async (req, res) => {
@@ -274,12 +275,13 @@ router.post('/publish', requireAuth, requireRole(['admin', 'officer']), async (r
       return res.status(400).json({ success: false, message: 'No results found to publish' });
     }
 
+    const publishedAt = getPublicationDate(existingResults, new Date());
     const updateResult = await Result.updateMany(filter, {
       $set: {
         status: 'published',
         published: true,
         publishedBy: user.email,
-        publishedAt: new Date()
+        publishedAt
       }
     });
 
