@@ -15,6 +15,8 @@ const fs = require('fs');
 const bcrypt = require('bcrypt');
 const { getClassLevel, getScoreStructure } = require('../utils/classLevel');
 
+const DEFAULT_STUDENT_PASSWORD = 'student123';
+
 // Configure multer for file uploads
 const storage = multer.diskStorage({
   destination: function (req, file, cb) {
@@ -159,6 +161,130 @@ async function persistResultsForSave(req, { className, subject, term, session, r
 }
 
 // Manage Students
+router.get('/students/credentials', async (req, res) => {
+  try {
+    if (!req.session.campus) {
+      return res.status(403).render('pages/error', {
+        title: 'Access Denied',
+        message: 'A campus must be assigned to your admin account to export student details.',
+        error: {}
+      });
+    }
+
+    const [classes, sessions, activeSession] = await Promise.all([
+      Class.find({ isActive: true, campus: req.session.campus }).sort({ className: 1 }),
+      Session.find({ campus: req.session.campus }).sort({ sessionName: -1 }),
+      Session.getActiveSession(req.session.campus)
+    ]);
+
+    res.set('Cache-Control', 'no-store');
+    res.render('pages/admin/student-credentials', {
+      title: 'Export Student Login Details',
+      classes,
+      sessions,
+      activeSession,
+      selectedClass: req.query.class || '',
+      selectedSession: req.query.session || (activeSession ? activeSession.sessionName : ''),
+      selectedTerm: req.query.term || (activeSession ? activeSession.currentTerm : 'First Term'),
+      error: null
+    });
+  } catch (error) {
+    console.error('Error loading student credential export:', error);
+    res.status(500).render('pages/error', {
+      title: 'Error',
+      message: 'Unable to load student login export',
+      error
+    });
+  }
+});
+
+router.get('/students/credentials/download', async (req, res) => {
+  try {
+    const campus = req.session.campus;
+    if (!campus) {
+      return res.status(403).send('A campus must be assigned to your admin account.');
+    }
+    const { class: className, session: sessionName, term } = req.query;
+    const validTerms = ['First Term', 'Second Term', 'Third Term'];
+
+    if (!className || !sessionName || !validTerms.includes(term)) {
+      return res.status(400).send('Select a class, session, and valid term.');
+    }
+
+    const [classRecord, sessionRecord] = await Promise.all([
+      Class.findOne({ className, isActive: true, campus }),
+      Session.findOne({ sessionName, campus })
+    ]);
+
+    if (!classRecord || !sessionRecord) {
+      return res.status(400).send('The selected class or session is not available.');
+    }
+
+    const students = await Student.find({
+      campus,
+      isActive: true,
+      currentClass: className,
+      currentSession: sessionName
+    }).select('studentID').sort({ studentID: 1 }).lean();
+
+    if (!students.length) {
+      return res.status(404).send('No active students were found for the selected class and session.');
+    }
+
+    const escapeHtml = (value) => String(value || '').replace(/[&<>"']/g, (character) => ({
+      '&': '&amp;',
+      '<': '&lt;',
+      '>': '&gt;',
+      '"': '&quot;',
+      "'": '&#39;'
+    })[character]);
+    const tableRows = students.map((student, index) => `
+      <tr>
+        <td class="number">${index + 1}</td>
+        <td>${escapeHtml(student.studentID || 'Not assigned')}</td>
+        <td class="password">${DEFAULT_STUDENT_PASSWORD}</td>
+      </tr>
+      <tr class="spacer"><td colspan="3">&nbsp;</td></tr>
+    `).join('');
+    const safeClass = escapeHtml(className);
+    const safeSession = escapeHtml(sessionName);
+    const safeTerm = escapeHtml(term);
+    const filePart = String(className).replace(/[^a-z0-9_-]+/gi, '-');
+
+    res.set({
+      'Content-Type': 'application/msword; charset=utf-8',
+      'Content-Disposition': `attachment; filename="student-logins-${filePart}.doc"`,
+      'Cache-Control': 'private, no-store, no-cache, must-revalidate',
+      'Pragma': 'no-cache',
+      'X-Content-Type-Options': 'nosniff'
+    });
+    return res.send(`<!DOCTYPE html>
+      <html><head><meta charset="utf-8"><title>Student Login Details</title>
+      <style>
+        body { font-family: Arial, sans-serif; color: #172033; }
+        h1 { text-align: center; font-size: 20pt; margin-bottom: 6px; }
+        .details { text-align: center; margin-bottom: 18px; font-size: 11pt; }
+        .warning { border: 1px solid #b7791f; padding: 9px; margin-bottom: 18px; font-size: 10pt; }
+        table { width: 100%; border-collapse: collapse; }
+        th, td { border: 1px solid #64748b; padding: 8px; text-align: left; }
+        th { background: #e2e8f0; }
+        td.number { width: 8%; text-align: center; }
+        td.password { width: 30%; }
+        tr.spacer td { border: 0; height: 10px; padding: 0; }
+      </style></head><body>
+        <h1>Student Login Details</h1>
+        <div class="details">${safeClass} &nbsp; | &nbsp; ${safeTerm} &nbsp; | &nbsp; ${safeSession}</div>
+        <p class="warning"><strong>Confidential:</strong> The password shown is the system default (${DEFAULT_STUDENT_PASSWORD}). It will only work for accounts that have not had their password changed. Keep this document secure and share each student's details privately.</p>
+        <table><thead><tr><th>No.</th><th>Student ID</th><th>Default Password</th></tr></thead>
+          <tbody>${tableRows}</tbody>
+        </table>
+      </body></html>`);
+  } catch (error) {
+    console.error('Error exporting student login details:', error);
+    return res.status(500).send('Unable to generate the student login document.');
+  }
+});
+
 router.get('/students', async (req, res) => {
   try {
     const page = parseInt(req.query.page) || 1;
@@ -274,7 +400,7 @@ router.post('/students/add', upload.single('passport'), async (req, res) => {
     birthDate.setFullYear(birthDate.getFullYear() - parsedAge);
     
     // FIXED: Use default password "student123"
-    const defaultPassword = 'student123';
+    const defaultPassword = DEFAULT_STUDENT_PASSWORD;
     
     const studentData = {
       fullName,
@@ -385,7 +511,7 @@ router.post('/students/delete/:id', async (req, res) => {
 // Reset Student Password to default "student123" - FIXED
 router.post('/students/reset-password/:id', async (req, res) => {
   try {
-    const defaultPassword = 'student123';
+    const defaultPassword = DEFAULT_STUDENT_PASSWORD;
     const student = await Student.findById(req.params.id);
     
     if (!student) {
