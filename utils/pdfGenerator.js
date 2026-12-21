@@ -91,7 +91,9 @@ function isSecondaryLevel(currentClass) {
 
 async function generateReportCard(res, params) {
   const { student, results, school, campus, term, session } = params;
+  const resumption = params.resumption || null;
   const publicationDate = formatPublicationDate(getPublicationDate(results));
+  const resumptionDate = resumption ? formatPublicationDate(resumption.date) : null;
   const fallback = CAMPUS_FALLBACK[campus] || CAMPUS_FALLBACK.Lagos;
 
   const schoolDisplayName = CAMPUS_DISPLAY_NAME[campus] || fallback.name;
@@ -234,7 +236,7 @@ async function generateReportCard(res, params) {
 
   // ── RESULTS TABLE ─────────────────────────────────────────────────────────────
   const TABLE_HDR_H = 17;
-  const bottomReserve = 134;
+  const bottomReserve = 150;
   const availForRows = PH - Y - TABLE_HDR_H - bottomReserve;
   const rowCount = results.length || 1;
   const rowH = Math.min(26, Math.max(15, Math.floor(availForRows / rowCount)));
@@ -339,6 +341,14 @@ async function generateReportCard(res, params) {
     doc.font('Helvetica-Oblique').fontSize(7.5).fillColor('#555')
       .text(publicationDate, s3, lblY + 12, {
         width: sigColW,
+        align: 'center',
+        lineBreak: false
+      });
+  }
+  if (resumptionDate && resumption.term) {
+    doc.font('Times-Italic').fontSize(8).fillColor('#1a3c6e')
+      .text(`${resumption.term} Resumes: ${resumptionDate}`, ML, lblY + 26, {
+        width: CW,
         align: 'center',
         lineBreak: false
       });
