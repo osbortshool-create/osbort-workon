@@ -337,7 +337,7 @@ async function generateReportCard(res, params) {
   doc.text('Director of Studies', s3, lblY, { width: sigColW, align: 'center', lineBreak: false });
   if (publicationDate) {
     doc.font('Helvetica-Oblique').fontSize(7.5).fillColor('#555')
-      .text(`Published: ${publicationDate}`, s3, lblY + 12, {
+      .text(publicationDate, s3, lblY + 12, {
         width: sigColW,
         align: 'center',
         lineBreak: false
