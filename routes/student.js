@@ -8,6 +8,7 @@ const Announcement = require('../models/Announcement');
 const { requireAuth, requireRole } = require('../middleware/auth');
 const { generateReportCard } = require('../utils/pdfGenerator');
 const { getNextTermResumption } = require('../utils/reportCardDates');
+const { getCanonicalClassName } = require('../utils/className');
 
 function buildStudentIdentifierFilters(student) {
   const filters = [];
@@ -361,6 +362,7 @@ router.get('/results/download', async (req, res) => {
     }
     
     const campus = req.session.campus || student.campus || null;
+    student.currentClass = await getCanonicalClassName(student.currentClass, campus);
     const activeSession = await Session.getActiveSession(campus);
     const selectedTerm = term || activeSession?.currentTerm || 'First Term';
     const selectedSession = session || activeSession?.sessionName || student.currentSession || '';
