@@ -7,6 +7,7 @@ const School = require('../models/School');
 const Announcement = require('../models/Announcement');
 const { requireAuth, requireRole } = require('../middleware/auth');
 const { generateReportCard } = require('../utils/pdfGenerator');
+const { getNextTermResumption } = require('../utils/reportCardDates');
 
 function buildStudentIdentifierFilters(student) {
   const filters = [];
@@ -375,7 +376,10 @@ router.get('/results/download', async (req, res) => {
       return res.status(404).send('No published results found for the specified term and session');
     }
 
-    const school = await School.findOne({ campus: req.session.campus });
+    const [school, termSchedule] = await Promise.all([
+      School.findOne({ campus }),
+      Session.findOne({ sessionName: selectedSession, campus })
+    ]);
     const classPosition = await calculateStudentClassPosition(student, {
       className: filteredResults[0]?.className || student.currentClass,
       term: selectedTerm,
@@ -391,7 +395,8 @@ router.get('/results/download', async (req, res) => {
       campus: req.session.campus,
       term: selectedTerm,
       session: selectedSession,
-      classPosition
+      classPosition,
+      resumption: getNextTermResumption(selectedTerm, termSchedule)
     };
 
     generateReportCard(res, pdfParams);
