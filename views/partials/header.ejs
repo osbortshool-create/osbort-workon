@@ -270,6 +270,9 @@
                         <a href="/admin/students" class="nav-link <%= currentPath.includes('/admin/students') ? 'active' : '' %>">
                             <i class="fas fa-users"></i> Students
                         </a>
+                        <a href="/admin/students/credentials" class="nav-link <%= currentPath.includes('/admin/students/credentials') ? 'active' : '' %>">
+                            <i class="fas fa-file-word"></i> Student Login Details
+                        </a>
                         <a href="/admin/staff" class="nav-link <%= currentPath.includes('/admin/staff') ? 'active' : '' %>">
                             <i class="fas fa-chalkboard-teacher"></i> Staff
                         </a>
@@ -281,6 +284,9 @@
                         </a>
                         <a href="/result/approve" class="nav-link <%= currentPath.includes('/result/approve') ? 'active' : '' %>">
                             <i class="fas fa-check-circle"></i> Approve Results
+                        </a>
+                        <a href="/result/send" class="nav-link <%= currentPath.includes('/result/send') ? 'active' : '' %>">
+                            <i class="fas fa-sms"></i> Bulk Result SMS
                         </a>
                         <a href="/analytics/performance-analytics" class="nav-link <%= currentPath.includes('/analytics/performance-analytics') ? 'active' : '' %>">
                             <i class="fas fa-chart-bar"></i> Performance Analytics
@@ -325,6 +331,9 @@
                         </a>
                         <a href="/result/published" class="nav-link <%= currentPath.includes('/result/published') ? 'active' : '' %>">
                             <i class="fas fa-eye"></i> Published Results
+                        </a>
+                        <a href="/result/send" class="nav-link <%= currentPath.includes('/result/send') ? 'active' : '' %>">
+                            <i class="fas fa-sms"></i> Bulk Result SMS
                         </a>
                     <% } else if (user.role === 'student') { %>
                         <a href="/student/portal" class="nav-link <%= currentPath.includes('/student/portal') ? 'active' : '' %>">
