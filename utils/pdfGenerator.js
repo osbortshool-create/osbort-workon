@@ -3,6 +3,7 @@ const path = require('path');
 const fs = require('fs');
 const https = require('https');
 const http = require('http');
+const { getPublicationDate, formatPublicationDate } = require('./resultPublicationDate');
 
 const CAMPUS_FALLBACK = {
   Ekiti: {
@@ -90,6 +91,7 @@ function isSecondaryLevel(currentClass) {
 
 async function generateReportCard(res, params) {
   const { student, results, school, campus, term, session } = params;
+  const publicationDate = formatPublicationDate(getPublicationDate(results));
   const fallback = CAMPUS_FALLBACK[campus] || CAMPUS_FALLBACK.Lagos;
 
   const schoolDisplayName = CAMPUS_DISPLAY_NAME[campus] || fallback.name;
@@ -232,7 +234,7 @@ async function generateReportCard(res, params) {
 
   // ── RESULTS TABLE ─────────────────────────────────────────────────────────────
   const TABLE_HDR_H = 17;
-  const bottomReserve = 120;
+  const bottomReserve = 134;
   const availForRows = PH - Y - TABLE_HDR_H - bottomReserve;
   const rowCount = results.length || 1;
   const rowH = Math.min(26, Math.max(15, Math.floor(availForRows / rowCount)));
@@ -333,6 +335,14 @@ async function generateReportCard(res, params) {
   doc.text('Class Teacher',       s1, lblY, { width: sigColW, align: 'center', lineBreak: false });
   doc.text(centerLabel,           s2, lblY, { width: sigColW, align: 'center', lineBreak: false });
   doc.text('Director of Studies', s3, lblY, { width: sigColW, align: 'center', lineBreak: false });
+  if (publicationDate) {
+    doc.font('Helvetica-Oblique').fontSize(7.5).fillColor('#555')
+      .text(`Published: ${publicationDate}`, s3, lblY + 12, {
+        width: sigColW,
+        align: 'center',
+        lineBreak: false
+      });
+  }
 
   doc.end();
 }
