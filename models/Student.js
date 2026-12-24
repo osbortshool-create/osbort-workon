@@ -9,6 +9,28 @@ function normalizeContactValue(value) {
   return value === undefined || value === null ? null : value;
 }
 
+function isBcryptHash(value) {
+  return typeof value === 'string' && /^\$2[aby]\$\d{2}\$/.test(value);
+}
+
+function getUpdatedPassword(update) {
+  if (!update || typeof update !== 'object') return null;
+  if (typeof update.password === 'string') {
+    return { container: update, value: update.password };
+  }
+  if (update.$set && typeof update.$set.password === 'string') {
+    return { container: update.$set, value: update.$set.password };
+  }
+  return null;
+}
+
+async function hashUpdatedPassword(update) {
+  const password = getUpdatedPassword(update);
+  if (password && password.value && !isBcryptHash(password.value)) {
+    password.container.password = await bcrypt.hash(password.value, 10);
+  }
+}
+
 const archivedSessionSchema = new mongoose.Schema({
   sessionName: String,
   className: String,
@@ -74,6 +96,19 @@ studentSchema.pre('findOneAndUpdate', async function (next) {
     if (Object.prototype.hasOwnProperty.call(update, 'parentEmail')) {
       update.parentEmail = normalizeContactValue(update.parentEmail);
     }
+    if (update.$set) {
+      if (Object.prototype.hasOwnProperty.call(update.$set, 'parentPhone')) {
+        update.$set.parentPhone = normalizeContactValue(update.$set.parentPhone);
+      }
+      if (Object.prototype.hasOwnProperty.call(update.$set, 'parentEmail')) {
+        update.$set.parentEmail = normalizeContactValue(update.$set.parentEmail);
+      }
+    }
+    try {
+      await hashUpdatedPassword(update);
+    } catch (error) {
+      return next(error);
+    }
   }
   next();
 });
@@ -87,12 +122,32 @@ studentSchema.pre('updateOne', async function (next) {
     if (Object.prototype.hasOwnProperty.call(update, 'parentEmail')) {
       update.parentEmail = normalizeContactValue(update.parentEmail);
     }
+    if (update.$set) {
+      if (Object.prototype.hasOwnProperty.call(update.$set, 'parentPhone')) {
+        update.$set.parentPhone = normalizeContactValue(update.$set.parentPhone);
+      }
+      if (Object.prototype.hasOwnProperty.call(update.$set, 'parentEmail')) {
+        update.$set.parentEmail = normalizeContactValue(update.$set.parentEmail);
+      }
+    }
+    try {
+      await hashUpdatedPassword(update);
+    } catch (error) {
+      return next(error);
+    }
   }
   next();
 });
 
 studentSchema.methods.comparePassword = async function (candidatePassword) {
-  return bcrypt.compare(candidatePassword, this.password);
+  if (isBcryptHash(this.password)) {
+    return bcrypt.compare(candidatePassword, this.password);
+  }
+  return typeof candidatePassword === 'string' && candidatePassword === this.password;
+};
+
+studentSchema.methods.passwordNeedsHash = function () {
+  return !isBcryptHash(this.password);
 };
 
 studentSchema.statics.ensureMissingStudentIds = async function (campus = null) {
