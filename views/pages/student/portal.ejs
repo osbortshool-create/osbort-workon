@@ -124,7 +124,7 @@
                     <a href="/student/results" class="btn btn-outline" style="border: 2px solid #1e293b; color: #1e293b;">View All Results</a>
                     <% if (currentResults.length > 0) { %>
                         <button type="button" id="downloadPdfBtn" class="btn btn-primary" data-term="<%= currentTerm %>" data-session="<%= currentSession %>">
-                            <i class="fas fa-download"></i> Download PDF
+                            <i class="fas fa-download"></i> Download Result (PDF)
                         </button>
                     <% } %>
                 </div>
@@ -698,8 +698,24 @@
 }
 
 @media (max-width: 768px) {
+    .portal-body {
+        display: flex;
+        flex-direction: column;
+    }
+
+    .portal-header {
+        order: 0;
+    }
+
+    .portal-content {
+        order: 1;
+    }
+
     .portal-stats {
+        order: 2;
         grid-template-columns: repeat(2, 1fr);
+        margin-top: 1.5rem;
+        margin-bottom: 0;
     }
 
     .stat-card {
