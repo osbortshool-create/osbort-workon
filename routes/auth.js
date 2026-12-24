@@ -46,19 +46,22 @@ router.get('/admin', (req, res) => {
 });
 
 router.post('/login', async (req, res) => {
-  const { email, password, campus } = req.body;
+  const password = req.body.studentPassword || req.body.password;
+  const { campus } = req.body;
 
-  const selectedCampus = ['Lagos', 'Ekiti'].includes(campus) ? campus : 'Lagos';
-  const loginIdentifier = String(email || '').trim();
-
-  console.log('Student login attempt:', { campus: selectedCampus });
+  const selectedCampus = ['Lagos', 'Ekiti'].includes(campus) ? campus : '';
+  const loginIdentifier = String(req.body.loginIdentifier || req.body.email || '').trim();
 
   try {
+    if (!selectedCampus) {
+      return renderLoginPage(res, 'student', 'Select your campus to continue.', campus);
+    }
     if (!loginIdentifier || !password) {
-      return renderLoginPage(res, 'student', 'Enter your parent phone or student ID and password.');
+      return renderLoginPage(res, 'student', 'Enter your parent phone or student ID and password.', selectedCampus);
     }
 
     const escapedIdentifier = loginIdentifier.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const escapedStudentID = loginIdentifier.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const phoneVariants = [loginIdentifier];
     const digitsOnly = loginIdentifier.replace(/\D/g, '');
     if (digitsOnly && digitsOnly !== loginIdentifier) phoneVariants.push(digitsOnly);
@@ -80,12 +83,12 @@ router.post('/login', async (req, res) => {
       $or: [
         { parentPhone: { $in: uniquePhoneVariants } },
         { parentEmail: { $regex: new RegExp('^' + escapedIdentifier + '$', 'i') } },
-        { studentID: loginIdentifier }
+        { studentID: { $regex: new RegExp(`^\\s*${escapedStudentID}\\s*$`, 'i') } }
       ]
     });
 
     if (!students || students.length === 0) {
-      return renderLoginPage(res, 'student', 'Invalid parent phone, student ID, or password.');
+      return renderLoginPage(res, 'student', 'Invalid parent phone, student ID, or password.', selectedCampus);
     }
 
     let student = null;
@@ -97,13 +100,16 @@ router.post('/login', async (req, res) => {
     }
 
     if (!student) {
-      return renderLoginPage(res, 'student', 'Invalid parent phone, student ID, or password.');
+      return renderLoginPage(res, 'student', 'Invalid parent phone, student ID, or password.', selectedCampus);
     }
 
     if (!student.isActive) {
-      return renderLoginPage(res, 'student', 'Your account has been deactivated. Contact the school administration.');
+      return renderLoginPage(res, 'student', 'Your account has been deactivated. Contact the school administration.', selectedCampus);
     }
 
+    if (student.passwordNeedsHash()) {
+      student.password = password;
+    }
     student.lastLogin = new Date();
     await student.save();
 
@@ -129,7 +135,7 @@ router.post('/login', async (req, res) => {
     return res.redirect('/student/portal');
   } catch (error) {
     console.error('Student login error:', error);
-    return renderLoginPage(res, 'student', 'An error occurred during login. Please try again.');
+    return renderLoginPage(res, 'student', 'An error occurred during login. Please try again.', selectedCampus);
   }
 });
 
@@ -182,12 +188,13 @@ router.post('/admin', async (req, res) => {
   }
 });
 
-function renderLoginPage(res, loginMode, error = null) {
+function renderLoginPage(res, loginMode, error = null, selectedCampus = '') {
   const isAdminLogin = loginMode === 'admin';
   return res.render('pages/login', {
     title: isAdminLogin ? 'Admin Login - EduControl NG' : 'Login - EduControl NG',
     loginMode,
-    error
+    error,
+    selectedCampus
   });
 }
 
