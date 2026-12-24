@@ -225,7 +225,7 @@ router.get('/students/credentials/download', async (req, res) => {
       isActive: true,
       currentClass: className,
       currentSession: sessionName
-    }).select('studentID').sort({ studentID: 1 }).lean();
+    }).select('fullName studentID').sort({ fullName: 1 }).lean();
 
     if (!students.length) {
       return res.status(404).send('No active students were found for the selected class and session.');
@@ -241,10 +241,11 @@ router.get('/students/credentials/download', async (req, res) => {
     const tableRows = students.map((student, index) => `
       <tr>
         <td class="number">${index + 1}</td>
+        <td>${escapeHtml(student.fullName || 'Name not available')}</td>
         <td>${escapeHtml(student.studentID || 'Not assigned')}</td>
         <td class="password">${DEFAULT_STUDENT_PASSWORD}</td>
       </tr>
-      <tr class="spacer"><td colspan="3">&nbsp;</td></tr>
+      <tr class="spacer"><td colspan="4">&nbsp;</td></tr>
     `).join('');
     const safeClass = escapeHtml(className);
     const safeSession = escapeHtml(sessionName);
@@ -275,7 +276,7 @@ router.get('/students/credentials/download', async (req, res) => {
         <h1>Student Login Details</h1>
         <div class="details">${safeClass} &nbsp; | &nbsp; ${safeTerm} &nbsp; | &nbsp; ${safeSession}</div>
         <p class="warning"><strong>Confidential:</strong> The password shown is the system default (${DEFAULT_STUDENT_PASSWORD}). It will only work for accounts that have not had their password changed. Keep this document secure and share each student's details privately.</p>
-        <table><thead><tr><th>No.</th><th>Student ID</th><th>Default Password</th></tr></thead>
+        <table><thead><tr><th>No.</th><th>Student Name</th><th>Student ID</th><th>Default Password</th></tr></thead>
           <tbody>${tableRows}</tbody>
         </table>
       </body></html>`);
