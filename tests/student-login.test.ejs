@@ -1,0 +1,134 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const http = require('node:http');
+const ejs = require('ejs');
+const express = require('express');
+const session = require('express-session');
+const fs = require('node:fs');
+const path = require('node:path');
+const Student = require('../models/Student');
+const Announcement = require('../models/Announcement');
+const authRoutes = require('../routes/auth');
+
+function getResponse(url, options = {}) {
+  return new Promise((resolve, reject) => {
+    const request = http.request(url, options, (response) => {
+      let body = '';
+      response.setEncoding('utf8');
+      response.on('data', chunk => { body += chunk; });
+      response.on('end', () => resolve({ status: response.statusCode, headers: response.headers, body }));
+    });
+    request.on('error', reject);
+    request.end(options.body);
+  });
+}
+
+test('student login requires explicit campus and queries student IDs without case sensitivity', async (t) => {
+  const originals = {
+    studentFind: Student.find,
+    announcementFind: Announcement.find
+  };
+  let studentQuery;
+  let saves = 0;
+  const student = {
+    _id: 'student-1',
+    studentID: 'JS1-LAG-01',
+    fullName: 'Test Student',
+    currentClass: 'JS1',
+    currentSession: '2026/2027',
+    campus: 'Lagos',
+    isActive: true,
+    passwordNeedsHash: () => true,
+    comparePassword: async password => password === 'correct-password',
+    save: async () => {
+      saves += 1;
+      assert.equal(student.password, 'correct-password');
+    }
+  };
+  Student.find = async query => {
+    studentQuery = query;
+    return [student];
+  };
+  Announcement.find = () => ({
+    sort() { return this; },
+    limit: async () => []
+  });
+
+  const app = express();
+  app.use(express.urlencoded({ extended: true }));
+  app.use(session({ secret: 'student-login-test', resave: false, saveUninitialized: true }));
+  app.use((req, res, next) => {
+    res.render = (view, locals) => res
+      .status(locals.error.includes('campus') ? 400 : 401)
+      .json({ error: locals.error, selectedCampus: locals.selectedCampus });
+    next();
+  });
+  app.use('/', authRoutes);
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise(resolve => server.once('listening', resolve));
+
+  t.after(async () => {
+    await new Promise(resolve => server.close(resolve));
+    Student.find = originals.studentFind;
+    Announcement.find = originals.announcementFind;
+  });
+
+  const baseUrl = `http://127.0.0.1:${server.address().port}`;
+  const missingCampus = await getResponse(`${baseUrl}/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: 'loginIdentifier=js1-lag-01&password=correct-password'
+  });
+  assert.equal(missingCampus.status, 400);
+  assert.match(JSON.parse(missingCampus.body).error, /Select your campus/);
+  assert.equal(studentQuery, undefined);
+
+  const invalidPassword = await getResponse(`${baseUrl}/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: 'loginIdentifier=js1-lag-01&studentPassword=wrong-password&campus=Lagos'
+  });
+  assert.equal(invalidPassword.status, 401);
+  assert.equal(JSON.parse(invalidPassword.body).selectedCampus, 'Lagos');
+
+  const response = await getResponse(`${baseUrl}/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: 'loginIdentifier=%20js1-lag-01%20&studentPassword=correct-password&campus=Lagos'
+  });
+  assert.equal(response.status, 302);
+  assert.equal(response.headers.location, '/student/portal');
+  assert.equal(studentQuery.campus, 'Lagos');
+  assert.equal(studentQuery.$or[2].studentID.$regex.test('JS1-LAG-01'), true);
+  assert.equal(saves, 1);
+});
+
+test('student login form does not use staff email field names for student credentials', () => {
+  const template = fs.readFileSync(path.join(__dirname, '..', 'views', 'pages', 'login.ejs'), 'utf8');
+  const html = ejs.render(template, { title: 'Login', loginMode: 'student', error: null });
+  assert.match(html, /name="loginIdentifier"/);
+  assert.doesNotMatch(html, /id="email" name="email"/);
+  assert.match(html, /name="studentPassword"/);
+  assert.match(html, /autocomplete="off"/);
+  const selectedCampusHtml = ejs.render(template, {
+    title: 'Login',
+    loginMode: 'student',
+    error: 'Invalid login',
+    selectedCampus: 'Lagos'
+  });
+  assert.match(selectedCampusHtml, /<option value="Lagos" selected>Lagos Campus<\/option>/);
+});
+
+test('legacy plaintext student passwords can be verified and marked for hashing on login', async () => {
+  const student = new Student({
+    fullName: 'Legacy Student',
+    studentID: 'LEGACY-1',
+    password: 'student123'
+  });
+
+  assert.equal(await student.comparePassword('student123'), true);
+  assert.equal(student.passwordNeedsHash(), true);
+
+  student.password = 'student123';
+  assert.equal(student.passwordNeedsHash(), true);
+});
