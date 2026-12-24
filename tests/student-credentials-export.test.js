@@ -57,14 +57,14 @@ test('student login document is campus-scoped and clearly labels the default pas
     studentFilter = filter;
     return {
       select(fields) {
-        assert.equal(fields, 'studentID');
+        assert.equal(fields, 'fullName studentID');
         return this;
       },
       sort(fields) {
-        assert.deepEqual(fields, { studentID: 1 });
+        assert.deepEqual(fields, { fullName: 1 });
         return this;
       },
-      lean: async () => [{ studentID: 'STU-1' }]
+      lean: async () => [{ fullName: 'Ada Student', studentID: 'STU-1' }]
     };
   };
 
@@ -115,6 +115,8 @@ test('student login document is campus-scoped and clearly labels the default pas
   assert.match(response.headers['content-disposition'], /\.doc/);
   assert.match(response.headers['cache-control'], /no-store/);
   assert.match(response.body, /STU-1/);
+  assert.match(response.body, /Ada Student/);
+  assert.match(response.body, /Student Name/);
   assert.match(response.body, /student123/);
   assert.match(response.body, /Primary &lt;4&gt;/);
   assert.deepEqual(studentFilter, {
