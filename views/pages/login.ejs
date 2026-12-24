@@ -25,26 +25,26 @@
             </div>
         <% } %>
         
-        <form class="login-form" method="POST" action="<%= loginMode === 'admin' ? '/admin' : '/login' %>">
+        <form class="login-form" method="POST" action="<%= loginMode === 'admin' ? '/admin' : '/login' %>" autocomplete="off">
             <div class="form-group">
                 <label for="campus">Select Campus:</label>
                 <select name="campus" id="campus" required>
-                    <option value="">Select Campus</option>
-                    <option value="Lagos">Lagos Campus</option>
-                    <option value="Ekiti">Ekiti Campus</option>
+                    <option value="" <%= !locals.selectedCampus ? 'selected' : '' %>>Select Campus</option>
+                    <option value="Lagos" <%= locals.selectedCampus === 'Lagos' ? 'selected' : '' %>>Lagos Campus</option>
+                    <option value="Ekiti" <%= locals.selectedCampus === 'Ekiti' ? 'selected' : '' %>>Ekiti Campus</option>
                 </select>
                 <i class="fas fa-school input-icon"></i>
             </div>
             
             <div class="form-group">
-                <label for="email"><%= loginMode === 'admin' ? 'Email Address' : 'Parent Phone or Student ID' %></label>
-                <input type="text" id="email" name="email" required placeholder="<%= loginMode === 'admin' ? 'Enter your email address' : 'Enter parent phone or student ID' %>">
+                <label for="<%= loginMode === 'admin' ? 'email' : 'loginIdentifier' %>"><%= loginMode === 'admin' ? 'Email Address' : 'Parent Phone or Student ID' %></label>
+                <input type="text" id="<%= loginMode === 'admin' ? 'email' : 'loginIdentifier' %>" name="<%= loginMode === 'admin' ? 'email' : 'loginIdentifier' %>" autocomplete="off" <%= loginMode === 'student' ? 'autocapitalize="none" spellcheck="false"' : '' %> required placeholder="<%= loginMode === 'admin' ? 'Enter your email address' : 'Enter parent phone or student ID' %>">
                 <i class="fas <%= loginMode === 'admin' ? 'fa-envelope' : 'fa-phone' %> input-icon"></i>
             </div>
             
             <div class="form-group">
                 <label for="password">Password</label>
-                <input type="password" id="password" name="password" required placeholder="Enter your password">
+                <input type="password" id="password" name="<%= loginMode === 'admin' ? 'password' : 'studentPassword' %>" autocomplete="off" required placeholder="Enter your password">
                 <i class="fas fa-lock input-icon"></i>
             </div>
             
