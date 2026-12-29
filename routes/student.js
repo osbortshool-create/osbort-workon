@@ -9,6 +9,7 @@ const { requireAuth, requireRole } = require('../middleware/auth');
 const { generateReportCard } = require('../utils/pdfGenerator');
 const { getNextTermResumption } = require('../utils/reportCardDates');
 const { getCanonicalClassName } = require('../utils/className');
+const { keepConfiguredClassResults } = require('../utils/configuredClassResults');
 
 function buildStudentIdentifierFilters(student) {
   const filters = [];
@@ -73,7 +74,8 @@ async function findStudentResults(student, { campus, term, session } = {}) {
   if (session) conditions.push({ session });
 
   const results = await Result.find({ $and: conditions }).sort({ subject: 1 });
-  return deduplicateResults(results);
+  const configuredResults = await keepConfiguredClassResults(results, campus);
+  return deduplicateResults(configuredResults);
 }
 
 async function calculateStudentClassPosition(student, { className, term, session, campus }) {
@@ -94,11 +96,12 @@ async function calculateStudentClassPosition(student, { className, term, session
     campus: normalizedCampus
   }).sort({ total: -1 });
 
-  if (!classResults.length) {
+  const configuredClassResults = await keepConfiguredClassResults(classResults, normalizedCampus);
+  if (!configuredClassResults.length) {
     return null;
   }
 
-  const studentAverages = classResults.reduce((acc, result) => {
+  const studentAverages = configuredClassResults.reduce((acc, result) => {
     const studentKey = result.studentID || result.studentRef || result.studentName;
     if (!studentKey) {
       return acc;
@@ -127,18 +130,20 @@ async function calculateStudentClassPosition(student, { className, term, session
 
   const studentResults = await Result.find({
     studentID: student.studentID,
+    className: normalizedClassName,
     term: normalizedTerm,
     session: normalizedSession,
     campus: normalizedCampus,
     ...publishedResultsFilter()
   }).sort({ total: -1 });
 
-  if (!studentResults.length) {
+  const configuredStudentResults = await keepConfiguredClassResults(studentResults, normalizedCampus);
+  if (!configuredStudentResults.length) {
     return null;
   }
 
-  const studentTotal = studentResults.reduce((sum, result) => sum + Number(result.total || 0), 0);
-  const studentAverage = studentTotal / Math.max(studentResults.length, 1);
+  const studentTotal = configuredStudentResults.reduce((sum, result) => sum + Number(result.total || 0), 0);
+  const studentAverage = studentTotal / Math.max(configuredStudentResults.length, 1);
   const rankedStudents = Object.values(studentAverages).map((data) => data.total / Math.max(data.count, 1));
 
   return rankedStudents.filter((average) => average > studentAverage).length + 1;
@@ -292,9 +297,11 @@ router.get('/results', async (req, res) => {
         ...(selectedSession ? [{ session: selectedSession }] : [])
       ]
     };
-    const results = hasCurrentSession
-      ? deduplicateResults(await Result.find(resultsFilter).sort({ subject: 1 }))
+    const queriedResults = hasCurrentSession
+      ? await Result.find(resultsFilter).sort({ subject: 1 })
       : [];
+    const configuredResults = await keepConfiguredClassResults(queriedResults, campus);
+    const results = deduplicateResults(configuredResults);
     
     // Calculate subject positions
     for (const result of results) {
