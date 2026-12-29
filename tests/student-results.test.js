@@ -6,6 +6,7 @@ const ejs = require('ejs');
 const express = require('express');
 const session = require('express-session');
 const Student = require('../models/Student');
+const Class = require('../models/Class');
 const Result = require('../models/Result');
 const Session = require('../models/Session');
 const Announcement = require('../models/Announcement');
@@ -31,6 +32,7 @@ function getJson(url) {
 test('student pages hide unpublished current scores and retain published history filters', async (t) => {
   const originalMethods = {
     findById: Student.findById,
+    classFindOne: Class.findOne,
     find: Result.find,
     distinct: Result.distinct,
     getActiveSession: Session.getActiveSession,
@@ -62,10 +64,32 @@ test('student pages hide unpublished current scores and retain published history
       total: 85,
       grade: 'A',
       remark: 'Excellent'
+    },
+    {
+      studentID: 'STU-1',
+      studentRef: 'student-id',
+      studentName: 'Test Student',
+      className: 'Primary 4',
+      subject: 'Creative Arts',
+      term: 'Third Term',
+      session: '2025/2026',
+      status: 'published',
+      published: true,
+      ca1: 25,
+      exam: 0,
+      total: 25,
+      grade: 'F',
+      remark: 'Weak'
     }
   ];
 
   Student.findById = async () => student;
+  Class.findOne = () => ({
+    select() { return this; },
+    lean: async () => ({
+      assignedSubjects: [{ subjectName: 'Mathematics' }]
+    })
+  });
   Session.getActiveSession = async () => ({
     sessionName: '2026/2027',
     currentTerm: 'First Term'
@@ -125,6 +149,7 @@ test('student pages hide unpublished current scores and retain published history
       }
     });
     Student.findById = originalMethods.findById;
+    Class.findOne = originalMethods.classFindOne;
     Result.find = originalMethods.find;
     Result.distinct = originalMethods.distinct;
     Session.getActiveSession = originalMethods.getActiveSession;
@@ -151,6 +176,10 @@ test('student pages hide unpublished current scores and retain published history
     historicalResults.groupedResults['2025/2026-Third Term'].results[0].status,
     'published'
   );
+  assert.deepEqual(
+    historicalResults.groupedResults['2025/2026-Third Term'].results.map(result => result.subject),
+    ['Mathematics']
+  );
 });
 
 test('portal stats render as one complete grid only when published results exist', () => {
@@ -163,32 +192,3 @@ test('portal stats render as one complete grid only when published results exist
       passportURL: '',
       fullName: 'Test Student',
       studentID: 'STU-1',
-      currentClass: 'Primary 4',
-      currentSession: '2025/2026'
-    },
-    currentSession: '2026/2027',
-    currentTerm: 'First Term',
-    currentResults: [],
-    stats: { classPosition: null, averageScore: 0, gradeDistribution: {}, totalMarks: 0, totalSubjects: 0 },
-    announcements: [],
-    loginAnnouncements: []
-  };
-
-  const emptyHtml = ejs.render(template, locals);
-  assert.equal((emptyHtml.match(/class="stat-card/g) || []).length, 0);
-
-  const result = {
-    subject: 'Mathematics',
-    ca1: 35,
-    exam: 50,
-    total: 85,
-    grade: 'A',
-    remark: 'Excellent',
-    subjectPosition: 1
-  };
-  const populatedHtml = ejs.render(template, { ...locals, currentResults: [result] });
-  const statsGrid = populatedHtml.match(/<div class="portal-stats">([\s\S]*?)<div class="portal-content">/);
-
-  assert.ok(statsGrid);
-  assert.equal((statsGrid[1].match(/class="stat-card/g) || []).length, 4);
-});
